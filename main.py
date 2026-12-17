@@ -87,14 +87,31 @@ def resolve_destination() -> str:
 
 def atomic_write(dst: str, data: bytes) -> None:
     dst_dir = os.path.dirname(os.path.abspath(dst))
+    # Collect directories makedirs is about to create (leaf + missing
+    # ancestors); each must end up traversable by the grader, which may
+    # run as a different user, regardless of our umask.
+    missing = []
+    probe = dst_dir
+    while not os.path.isdir(probe):
+        missing.append(probe)
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            break
+        probe = parent
     os.makedirs(dst_dir, exist_ok=True)
+    for created in missing:
+        os.chmod(created, 0o755)
     fd, tmp = tempfile.mkstemp(dir=dst_dir, prefix=".entry-", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
+        # mkstemp creates the temp file 0600; without this the renamed
+        # output stays unreadable to a grader running as another user.
+        os.chmod(tmp, 0o644)
         os.replace(tmp, dst)
+        os.chmod(dst, 0o644)
     except BaseException:
         try:
             os.unlink(tmp)
